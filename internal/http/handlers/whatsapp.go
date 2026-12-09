@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -63,9 +64,16 @@ func (h *WhatsAppHandler) Message(c *gin.Context) {
 		return
 	}
 	// Each session is one payment row; rows split off by a partial settle-up belong to an existing session.
+	// Every row still counts towards the amounts: PENDING rows are owed, the rest are paid.
 	var sessions []time.Time
 	var sessionDate time.Time
+	var amounts whatsapp.Amounts
 	for _, p := range payments {
+		if strings.EqualFold(p.Mode, "PENDING") {
+			amounts.Pending += p.Amount
+		} else {
+			amounts.Paid += p.Amount
+		}
 		if p.PartialOf != "" || p.Date.IsZero() {
 			continue
 		}
@@ -88,7 +96,7 @@ func (h *WhatsAppHandler) Message(c *gin.Context) {
 		}
 		text = whatsapp.SessionText(patient.FullName, sessionDate, sessions, h.signature)
 	} else {
-		text = whatsapp.SummaryText(patient.FullName, sessions, h.signature)
+		text = whatsapp.SummaryText(patient.FullName, sessions, amounts, h.signature)
 	}
 
 	c.JSON(http.StatusOK, gin.H{

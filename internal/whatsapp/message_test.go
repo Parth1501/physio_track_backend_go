@@ -54,24 +54,44 @@ func TestSessionTextShowsLastSessionOnly(t *testing.T) {
 	if !strings.HasSuffix(text, "Thank you.") || strings.Contains(text, "regards") {
 		t.Errorf("SessionText without a signature should end with a plain thank-you:\n%s", text)
 	}
+	for _, banned := range []string{"₹", "rs.", "amount", "paid", "pending"} {
+		if strings.Contains(strings.ToLower(text), banned) {
+			t.Errorf("SessionText must not mention money (%q):\n%s", banned, text)
+		}
+	}
 }
 
-func TestSummaryTextListsAllDatesWithoutAmounts(t *testing.T) {
-	all := []time.Time{day("2026-08-30"), day("2026-09-05"), day("2026-09-02")}
-	text := SummaryText("Rahul", all, "Dr. Dency Singwala\n(MPT, COMT, CKT)")
+func TestAmountsTable(t *testing.T) {
+	got := amountsTable(Amounts{Paid: 112000, Pending: 3000.5})
+	want := "*Payment summary (₹)*\n" +
+		"```| Paid    |    1,12,000 |\n" +
+		"| Pending |    3,000.50 |\n" +
+		"|---------|-------------|\n" +
+		"| Total   | 1,15,000.50 |```"
+	if got != want {
+		t.Fatalf("amountsTable =\n%s\nwant\n%s", got, want)
+	}
+}
 
-	for _, want := range []string{"Dear Rahul,", "Total sessions attended: *3*", "Last session: *Saturday, 05 September 2026*", "Session history:\n\n*August 2026* (1 session)\n```", "| 2  | 05 Sep 2026, Sat |```\n"} {
+func TestFormatAmount(t *testing.T) {
+	for in, want := range map[float64]string{0: "0", 500: "500", 1500: "1,500", 125000: "1,25,000", 10000000: "1,00,00,000", 99.5: "99.50"} {
+		if got := formatAmount(in); got != want {
+			t.Errorf("formatAmount(%v) = %q; want %q", in, got, want)
+		}
+	}
+}
+
+func TestSummaryTextListsAllDatesAndAmounts(t *testing.T) {
+	all := []time.Time{day("2026-08-30"), day("2026-09-05"), day("2026-09-02")}
+	text := SummaryText("Rahul", all, Amounts{Paid: 1000, Pending: 500}, "Dr. Dency Singwala\n(MPT, COMT, CKT)")
+
+	for _, want := range []string{"Dear Rahul,", "Total sessions attended: *3*", "Last session: *Saturday, 05 September 2026*", "Session history:\n\n*August 2026* (1 session)\n```", "| 2  | 05 Sep 2026, Sat |```\n\n*Payment summary (₹)*\n```| Paid    | 1,000 |", "| Total   | 1,500 |```\n\nFor any queries"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("SummaryText missing %q:\n%s", want, text)
 		}
 	}
 	if !strings.HasSuffix(text, "Warm regards,\nDr. Dency Singwala\n(MPT, COMT, CKT)") {
 		t.Errorf("SummaryText should end with the signature:\n%s", text)
-	}
-	for _, banned := range []string{"₹", "rs.", "inr", "amount", "paid", "pending"} {
-		if strings.Contains(strings.ToLower(text), strings.ToLower(banned)) {
-			t.Errorf("SummaryText must not mention money (%q):\n%s", banned, text)
-		}
 	}
 }
 
