@@ -15,26 +15,6 @@ func day(s string) time.Time {
 	return t
 }
 
-func TestHistoryTables(t *testing.T) {
-	got := historyTables([]time.Time{day("2026-10-02"), day("2026-09-28"), day("2026-09-30")})
-	want := "*September 2026* (2 sessions)\n" +
-		"```| No | Date             |\n" +
-		"|----|------------------|\n" +
-		"| 1  | 28 Sep 2026, Mon |\n" +
-		"| 2  | 30 Sep 2026, Wed |```\n" +
-		"\n" +
-		"*October 2026* (1 session)\n" +
-		"```| No | Date             |\n" +
-		"|----|------------------|\n" +
-		"| 1  | 02 Oct 2026, Fri |```"
-	if got != want {
-		t.Fatalf("historyTables =\n%s\nwant\n%s", got, want)
-	}
-	if historyTables(nil) != "" {
-		t.Errorf("historyTables(nil) should be empty")
-	}
-}
-
 func TestSessionTextShowsLastSessionOnly(t *testing.T) {
 	var all []time.Time
 	start := day("2026-09-01")
@@ -61,18 +41,6 @@ func TestSessionTextShowsLastSessionOnly(t *testing.T) {
 	}
 }
 
-func TestAmountsTable(t *testing.T) {
-	got := amountsTable(Amounts{Paid: 112000, Pending: 3000.5})
-	want := "*Payment summary (₹)*\n" +
-		"```| Paid    |    1,12,000 |\n" +
-		"| Pending |    3,000.50 |\n" +
-		"|---------|-------------|\n" +
-		"| Total   | 1,15,000.50 |```"
-	if got != want {
-		t.Fatalf("amountsTable =\n%s\nwant\n%s", got, want)
-	}
-}
-
 func TestFormatAmount(t *testing.T) {
 	for in, want := range map[float64]string{0: "0", 500: "500", 1500: "1,500", 125000: "1,25,000", 10000000: "1,00,00,000", 99.5: "99.50"} {
 		if got := formatAmount(in); got != want {
@@ -81,17 +49,48 @@ func TestFormatAmount(t *testing.T) {
 	}
 }
 
-func TestSummaryTextListsAllDatesAndAmounts(t *testing.T) {
-	all := []time.Time{day("2026-08-30"), day("2026-09-05"), day("2026-09-02")}
-	text := SummaryText("Rahul", all, Amounts{Paid: 1000, Pending: 500}, "Dr. Dency Singwala\n(MPT, COMT, CKT)")
+func TestPendingTable(t *testing.T) {
+	got := pendingTable([]PendingSession{{day("2026-12-04"), 300}, {day("2026-12-01"), 1200}})
+	want := "*Session fees (₹)*\n" +
+		"```| No | Date             | Amount |\n" +
+		"|----|------------------|--------|\n" +
+		"| 1  | 01 Dec 2026, Tue |  1,200 |\n" +
+		"| 2  | 04 Dec 2026, Fri |    300 |\n" +
+		"|----|------------------|--------|\n" +
+		"|    | Total            |  1,500 |```"
+	if got != want {
+		t.Fatalf("pendingTable =\n%s\nwant\n%s", got, want)
+	}
+}
 
-	for _, want := range []string{"Dear Rahul,", "Total sessions attended: *3*", "Last session: *Saturday, 05 September 2026*", "Session history:\n\n*August 2026* (1 session)\n```", "| 2  | 05 Sep 2026, Sat |```\n\n*Payment summary (₹)*\n```| Paid    | 1,000 |", "| Total   | 1,500 |```\n\nFor any queries"} {
+func TestSummaryTextListsOnlyPendingSessions(t *testing.T) {
+	text := SummaryText("Rahul", []PendingSession{{day("2026-09-05"), 500}}, "Dr. Dency Singwala\n(MPT, COMT, CKT)")
+
+	for _, want := range []string{"Dear Rahul,", "summary of the session fees yet to be settled", "| 1  | 05 Sep 2026, Sat |    500 |", "| Total            |    500 |```\n\nThis can be settled at your convenience"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("SummaryText missing %q:\n%s", want, text)
 		}
 	}
+	for _, banned := range []string{"Paid", "Session history", "Total sessions"} {
+		if strings.Contains(text, banned) {
+			t.Errorf("SummaryText must leave out paid sessions (%q):\n%s", banned, text)
+		}
+	}
+	// The summary is a courtesy note, not a demand.
+	for _, harsh := range []string{"kindly clear", "pending", "due", "earliest", "overdue", "immediately"} {
+		if strings.Contains(strings.ToLower(text), harsh) {
+			t.Errorf("SummaryText should not sound like a demand (%q):\n%s", harsh, text)
+		}
+	}
 	if !strings.HasSuffix(text, "Warm regards,\nDr. Dency Singwala\n(MPT, COMT, CKT)") {
 		t.Errorf("SummaryText should end with the signature:\n%s", text)
+	}
+}
+
+func TestSummaryTextWithNothingPending(t *testing.T) {
+	text := SummaryText("Rahul", nil, "")
+	if !strings.Contains(text, "no outstanding session fees") || strings.Contains(text, "```") {
+		t.Errorf("SummaryText with nothing due should say so without a table:\n%s", text)
 	}
 }
 

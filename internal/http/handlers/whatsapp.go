@@ -24,7 +24,7 @@ func NewWhatsAppHandler(patients *repo.PatientRepo, payments *repo.PaymentRepo, 
 
 // Message builds a pre-filled WhatsApp message for the patient; the app opens the returned
 // click-to-chat URL so it is sent from the physiotherapist's own WhatsApp.
-// kind=session (with payment_id) describes one recorded session; kind=summary lists every session.
+// kind=session (with payment_id) describes one recorded session; kind=summary lists the unpaid sessions.
 func (h *WhatsAppHandler) Message(c *gin.Context) {
 	kind := c.Query("kind")
 	paymentID := c.Query("payment_id")
@@ -64,15 +64,13 @@ func (h *WhatsAppHandler) Message(c *gin.Context) {
 		return
 	}
 	// Each session is one payment row; rows split off by a partial settle-up belong to an existing session.
-	// Every row still counts towards the amounts: PENDING rows are owed, the rest are paid.
+	// A PENDING row's amount is what is still owed for that session (a partial settle-up lowers it).
 	var sessions []time.Time
 	var sessionDate time.Time
-	var amounts whatsapp.Amounts
+	var pending []whatsapp.PendingSession
 	for _, p := range payments {
-		if strings.EqualFold(p.Mode, "PENDING") {
-			amounts.Pending += p.Amount
-		} else {
-			amounts.Paid += p.Amount
+		if strings.EqualFold(p.Mode, "PENDING") && !p.Date.IsZero() {
+			pending = append(pending, whatsapp.PendingSession{Date: p.Date.Time, Due: p.Amount})
 		}
 		if p.PartialOf != "" || p.Date.IsZero() {
 			continue
@@ -96,7 +94,7 @@ func (h *WhatsAppHandler) Message(c *gin.Context) {
 		}
 		text = whatsapp.SessionText(patient.FullName, sessionDate, sessions, h.signature)
 	} else {
-		text = whatsapp.SummaryText(patient.FullName, sessions, amounts, h.signature)
+		text = whatsapp.SummaryText(patient.FullName, pending, h.signature)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
