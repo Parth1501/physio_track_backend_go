@@ -104,18 +104,19 @@ func bold(s string) string {
 }
 
 // pendingTable renders the unsettled sessions oldest first with the amount for each, then the total.
-// WhatsApp only keeps the columns aligned in monospace, so the table is wrapped in ``` (opening and
+// WhatsApp only keeps the columns aligned in monospace, so the list is wrapped in ``` (opening and
 // closing on the first and last rows, as WhatsApp ignores markers that sit on their own line). The
 // ₹ sign stays in the bold heading because it is not the same width as other characters in
 // WhatsApp's monospace font.
 //
+// Phones wrap monospace text at about 30 characters, which broke a bordered table across lines,
+// so this is a plain two-column list kept within maxLineWidth.
+//
 //	*Session fees (₹)*
-//	| No | Date             | Amount |
-//	|----|------------------|--------|
-//	| 1  | 01 Dec 2026, Tue |    600 |
-//	| 2  | 04 Dec 2026, Fri |    300 |
-//	|----|------------------|--------|
-//	|    | Total            |    900 |
+//	01 Dec 2026, Tue    600
+//	04 Dec 2026, Fri    800
+//	-----------------------
+//	Total             1,400
 func pendingTable(pending []PendingSession) string {
 	sorted := append([]PendingSession(nil), pending...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Date.Before(sorted[j].Date) })
@@ -124,18 +125,24 @@ func pendingTable(pending []PendingSession) string {
 	for _, p := range sorted {
 		total += p.Due
 	}
-	w := max(len("Amount"), len(formatAmount(total)))
+	w := len(formatAmount(total))
 	for _, p := range sorted {
 		w = max(w, len(formatAmount(p.Due)))
 	}
-	rule := "|----|------------------|" + strings.Repeat("-", w+2) + "|"
-	rows := []string{fmt.Sprintf("| No | Date             | %*s |", w, "Amount"), rule}
-	for i, p := range sorted {
-		rows = append(rows, fmt.Sprintf("| %-2d | %s | %*s |", i+1, p.Date.Format("02 Jan 2006, Mon"), w, formatAmount(p.Due)))
+	var rows []string
+	for _, p := range sorted {
+		rows = append(rows, fmt.Sprintf("%s  %*s", p.Date.Format(listDateLayout), w, formatAmount(p.Due)))
 	}
-	rows = append(rows, rule, fmt.Sprintf("|    | %-16s | %*s |", "Total", w, formatAmount(total)))
+	rows = append(rows, strings.Repeat("-", len(listDateLayout)+2+w),
+		fmt.Sprintf("%-*s  %*s", len(listDateLayout), "Total", w, formatAmount(total)))
 	return bold("Session fees (₹)") + "\n```" + strings.Join(rows, "\n") + "```"
 }
+
+// listDateLayout is 16 characters wide, leaving room for totals up to 99,99,999 within maxLineWidth.
+const listDateLayout = "02 Jan 2006, Mon"
+
+// maxLineWidth is how many monospace characters fit on a phone screen in WhatsApp without wrapping.
+const maxLineWidth = 28
 
 // formatAmount uses Indian digit grouping (1,25,000) and drops paise when they are zero.
 func formatAmount(v float64) string {

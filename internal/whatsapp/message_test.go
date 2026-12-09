@@ -52,21 +52,30 @@ func TestFormatAmount(t *testing.T) {
 func TestPendingTable(t *testing.T) {
 	got := pendingTable([]PendingSession{{day("2026-12-04"), 300}, {day("2026-12-01"), 1200}})
 	want := "*Session fees (₹)*\n" +
-		"```| No | Date             | Amount |\n" +
-		"|----|------------------|--------|\n" +
-		"| 1  | 01 Dec 2026, Tue |  1,200 |\n" +
-		"| 2  | 04 Dec 2026, Fri |    300 |\n" +
-		"|----|------------------|--------|\n" +
-		"|    | Total            |  1,500 |```"
+		"```01 Dec 2026, Tue  1,200\n" +
+		"04 Dec 2026, Fri    300\n" +
+		"-----------------------\n" +
+		"Total             1,500```"
 	if got != want {
 		t.Fatalf("pendingTable =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Wider lines wrap on a phone and break the alignment (seen with the earlier bordered table).
+func TestPendingTableFitsOnAPhone(t *testing.T) {
+	got := pendingTable([]PendingSession{{day("2026-12-01"), 999999}, {day("2026-12-04"), 300}})
+	body := strings.TrimSuffix(strings.SplitN(got, "```", 2)[1], "```")
+	for _, line := range strings.Split(body, "\n") {
+		if n := len([]rune(line)); n > maxLineWidth {
+			t.Errorf("line is %d characters, over %d: %q", n, maxLineWidth, line)
+		}
 	}
 }
 
 func TestSummaryTextListsOnlyPendingSessions(t *testing.T) {
 	text := SummaryText("Rahul", []PendingSession{{day("2026-09-05"), 500}}, "Dr. Dency Singwala\n(MPT, COMT, CKT)")
 
-	for _, want := range []string{"Dear Rahul,", "summary of the session fees yet to be settled", "| 1  | 05 Sep 2026, Sat |    500 |", "| Total            |    500 |```\n\nThis can be settled at your convenience"} {
+	for _, want := range []string{"Dear Rahul,", "summary of the session fees yet to be settled", "05 Sep 2026, Sat  500", "Total             500```\n\nThis can be settled at your convenience"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("SummaryText missing %q:\n%s", want, text)
 		}
