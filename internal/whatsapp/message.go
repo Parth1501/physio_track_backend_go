@@ -12,27 +12,25 @@ import (
 const fullDateLayout = "Monday, 02 January 2006"
 
 // message is the shared layout of every patient message: greeting, intro, key facts,
-// session history, amounts, outro and signature. Only the on-demand summary carries
-// amounts; the message after each session leaves money out.
+// an optional table, outro and signature. Only the on-demand summary carries amounts;
+// the message after each session leaves money out.
 type message struct {
-	name         string
-	intro        string
-	facts        []string
-	historyTitle string
-	history      []time.Time
-	amounts      *Amounts
-	outro        string
-	signature    string
+	name      string
+	intro     string
+	facts     []string
+	table     string
+	outro     string
+	signature string
 }
 
-// Amounts is the patient's payment position across all sessions.
-type Amounts struct {
-	Paid    float64
-	Pending float64
+// PendingSession is a session that is not fully paid; Due is what is still owed for it.
+type PendingSession struct {
+	Date time.Time
+	Due  float64
 }
 
 // SessionText builds the short message sent after a session is recorded: the session just
-// completed and the running total. The full date list is left to SummaryText.
+// completed and the running total.
 func SessionText(name string, session time.Time, all []time.Time, signature string) string {
 	return message{
 		name:  name,
@@ -46,22 +44,24 @@ func SessionText(name string, session time.Time, all []time.Time, signature stri
 	}.String()
 }
 
-// SummaryText builds the full session history message the physiotherapist sends on demand,
-// ending with the paid, pending and total amounts.
-func SummaryText(name string, all []time.Time, amounts Amounts, signature string) string {
-	facts := []string{"Total sessions attended: " + bold(strconv.Itoa(len(all)))}
-	if last, ok := latest(all); ok {
-		facts = append(facts, "Last session: "+bold(last.Format(fullDateLayout)))
+// SummaryText builds the fee summary the physiotherapist sends on demand: only the sessions not
+// yet settled and their total. Paid sessions are left out. The wording is deliberately gentle,
+// an account summary for reference rather than a demand for payment.
+func SummaryText(name string, pending []PendingSession, signature string) string {
+	if len(pending) == 0 {
+		return message{
+			name:      name,
+			intro:     "Thank you for continuing your physiotherapy sessions with us. There are no outstanding session fees on your account at the moment.",
+			outro:     "We look forward to seeing you at your next session.",
+			signature: signature,
+		}.String()
 	}
 	return message{
-		name:         name,
-		intro:        "Please find below a summary of your physiotherapy sessions.",
-		facts:        facts,
-		historyTitle: "Session history:",
-		history:      all,
-		amounts:      &amounts,
-		outro:        "For any queries, please feel free to reach out.",
-		signature:    signature,
+		name:      name,
+		intro:     "Thank you for continuing your physiotherapy sessions with us. For your reference, here is a summary of the session fees yet to be settled.",
+		table:     pendingTable(pending),
+		outro:     "This can be settled at your convenience. If you have any questions, please feel free to reach out.",
+		signature: signature,
 	}.String()
 }
 
@@ -78,15 +78,15 @@ func (m message) String() string {
 	} else {
 		b.WriteString("Dear Patient,\n\n")
 	}
-	b.WriteString(m.intro + "\n\n")
+	b.WriteString(m.intro + "\n")
+	if len(m.facts) > 0 {
+		b.WriteString("\n")
+	}
 	for _, f := range m.facts {
 		b.WriteString(f + "\n")
 	}
-	if tables := historyTables(m.history); tables != "" {
-		b.WriteString("\n" + m.historyTitle + "\n\n" + tables + "\n")
-	}
-	if m.amounts != nil {
-		b.WriteString("\n" + amountsTable(*m.amounts) + "\n")
+	if m.table != "" {
+		b.WriteString("\n" + m.table + "\n")
 	}
 	b.WriteString("\n" + m.outro + "\n\n")
 	// The signature may span several lines (name, qualifications).
@@ -103,83 +103,38 @@ func bold(s string) string {
 	return "*" + s + "*"
 }
 
-func latest(dates []time.Time) (time.Time, bool) {
-	var last time.Time
-	for _, d := range dates {
-		if d.After(last) {
-			last = d
-		}
-	}
-	return last, !last.IsZero()
-}
-
-type monthDates struct {
-	month string
-	dates []time.Time
-}
-
-// groupByMonth groups dates oldest first by month, e.g. {"October 2026", [01 Oct, 02 Oct]}.
-func groupByMonth(dates []time.Time) []monthDates {
-	sorted := append([]time.Time(nil), dates...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Before(sorted[j]) })
-
-	var groups []monthDates
-	for _, d := range sorted {
-		m := d.Format("January 2006")
-		if len(groups) == 0 || groups[len(groups)-1].month != m {
-			groups = append(groups, monthDates{month: m})
-		}
-		last := &groups[len(groups)-1]
-		last.dates = append(last.dates, d)
-	}
-	return groups
-}
-
-// historyTables renders one table per month, with a row per session. WhatsApp only keeps the
-// columns aligned in monospace, so each table is wrapped in ``` (opening and closing on the
-// first and last rows, as WhatsApp ignores markers that sit on their own line).
+// pendingTable renders the unsettled sessions oldest first with the amount for each, then the total.
+// WhatsApp only keeps the columns aligned in monospace, so the table is wrapped in ``` (opening and
+// closing on the first and last rows, as WhatsApp ignores markers that sit on their own line). The
+// ₹ sign stays in the bold heading because it is not the same width as other characters in
+// WhatsApp's monospace font.
 //
-//	*September 2026* (2 sessions)
-//	| No | Date             |
-//	|----|------------------|
-//	| 1  | 28 Sep 2026, Mon |
-//	| 2  | 30 Sep 2026, Wed |
-func historyTables(dates []time.Time) string {
-	var tables []string
-	for _, g := range groupByMonth(dates) {
-		rows := []string{
-			"| No | Date             |",
-			"|----|------------------|",
-		}
-		for i, d := range g.dates {
-			rows = append(rows, fmt.Sprintf("| %-2d | %s |", i+1, d.Format("02 Jan 2006, Mon")))
-		}
-		tables = append(tables, bold(g.month)+" ("+sessionCount(len(g.dates))+")\n```"+strings.Join(rows, "\n")+"```")
-	}
-	return strings.Join(tables, "\n\n")
-}
+//	*Session fees (₹)*
+//	| No | Date             | Amount |
+//	|----|------------------|--------|
+//	| 1  | 01 Dec 2026, Tue |    600 |
+//	| 2  | 04 Dec 2026, Fri |    300 |
+//	|----|------------------|--------|
+//	|    | Total            |    900 |
+func pendingTable(pending []PendingSession) string {
+	sorted := append([]PendingSession(nil), pending...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Date.Before(sorted[j].Date) })
 
-// amountsTable renders the payment position as a monospace table. The ₹ sign stays in the
-// bold heading because it is not the same width as other characters in WhatsApp's monospace font.
-//
-//	*Payment summary (₹)*
-//	| Paid    | 12,000 |
-//	| Pending |  3,000 |
-//	|---------|--------|
-//	| Total   | 15,000 |
-func amountsTable(a Amounts) string {
-	paid, pending, total := formatAmount(a.Paid), formatAmount(a.Pending), formatAmount(a.Paid+a.Pending)
-	w := max(len(paid), len(pending), len(total))
-	row := func(label, amount string) string {
-		return fmt.Sprintf("| %-7s | %*s |", label, w, amount)
+	var total float64
+	for _, p := range sorted {
+		total += p.Due
 	}
-	rows := []string{
-		row("Paid", paid),
-		row("Pending", pending),
-		"|---------|" + strings.Repeat("-", w+2) + "|",
-		row("Total", total),
+	w := max(len("Amount"), len(formatAmount(total)))
+	for _, p := range sorted {
+		w = max(w, len(formatAmount(p.Due)))
 	}
-	return bold("Payment summary (₹)") + "\n```" + strings.Join(rows, "\n") + "```"
+	rule := "|----|------------------|" + strings.Repeat("-", w+2) + "|"
+	rows := []string{fmt.Sprintf("| No | Date             | %*s |", w, "Amount"), rule}
+	for i, p := range sorted {
+		rows = append(rows, fmt.Sprintf("| %-2d | %s | %*s |", i+1, p.Date.Format("02 Jan 2006, Mon"), w, formatAmount(p.Due)))
+	}
+	rows = append(rows, rule, fmt.Sprintf("|    | %-16s | %*s |", "Total", w, formatAmount(total)))
+	return bold("Session fees (₹)") + "\n```" + strings.Join(rows, "\n") + "```"
 }
 
 // formatAmount uses Indian digit grouping (1,25,000) and drops paise when they are zero.
@@ -197,11 +152,4 @@ func formatAmount(v float64) string {
 		return whole
 	}
 	return whole + "." + frac
-}
-
-func sessionCount(n int) string {
-	if n == 1 {
-		return "1 session"
-	}
-	return strconv.Itoa(n) + " sessions"
 }

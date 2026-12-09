@@ -49,8 +49,9 @@ func (h *PaymentHandler) CreateBulk(c *gin.Context) {
 		return
 	}
 	mode := strings.ToUpper(strings.TrimSpace(req.Mode))
-	if req.PatientID == "" || req.Amount <= 0 || (mode != "CASH" && mode != "ONLINE" && mode != "PENDING") {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "patient_id, a positive amount and mode CASH, ONLINE or PENDING are required"})
+	// A session can be free (e.g. relatives), so 0 is a valid amount; only negatives are rejected.
+	if req.PatientID == "" || req.Amount < 0 || (mode != "CASH" && mode != "ONLINE" && mode != "PENDING") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "patient_id, an amount of 0 or more and mode CASH, ONLINE or PENDING are required"})
 		return
 	}
 	if len(req.Dates) == 0 || len(req.Dates) > maxBulkPayments {
