@@ -60,7 +60,7 @@ func SummaryText(name string, pending []PendingSession, signature string) string
 		name:      name,
 		intro:     "Thank you for continuing your physiotherapy sessions with us. For your reference, here is a summary of the session fees yet to be settled.",
 		table:     pendingTable(pending),
-		outro:     "This can be settled at your convenience. If you have any questions, please feel free to reach out.",
+		outro:     "This can be settled at your convenience. For any queries, please feel free to reach out.",
 		signature: signature,
 	}.String()
 }

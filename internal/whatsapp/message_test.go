@@ -75,7 +75,7 @@ func TestPendingTableFitsOnAPhone(t *testing.T) {
 func TestSummaryTextListsOnlyPendingSessions(t *testing.T) {
 	text := SummaryText("Rahul", []PendingSession{{day("2026-09-05"), 500}}, "Dr. Dency Singwala\n(MPT, COMT, CKT)")
 
-	for _, want := range []string{"Dear Rahul,", "summary of the session fees yet to be settled", "05 Sep 2026, Sat  500", "Total             500```\n\nThis can be settled at your convenience"} {
+	for _, want := range []string{"Dear Rahul,", "summary of the session fees yet to be settled", "05 Sep 2026, Sat  500", "Total             500```\n\nThis can be settled at your convenience. For any queries, please feel free to reach out."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("SummaryText missing %q:\n%s", want, text)
 		}
