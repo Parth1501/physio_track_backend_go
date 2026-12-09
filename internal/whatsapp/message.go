@@ -1,6 +1,7 @@
 package whatsapp
 
 import (
+	"fmt"
 	"net/url"
 	"sort"
 	"strconv"
@@ -72,11 +73,8 @@ func (m message) String() string {
 	for _, f := range m.facts {
 		b.WriteString(f + "\n")
 	}
-	if lines := groupByMonth(m.history); len(lines) > 0 {
-		b.WriteString("\n" + m.historyTitle + "\n")
-		for _, line := range lines {
-			b.WriteString(line + "\n")
-		}
+	if tables := historyTables(m.history); tables != "" {
+		b.WriteString("\n" + m.historyTitle + "\n\n" + tables + "\n")
 	}
 	b.WriteString("\n" + m.outro + "\n\n")
 	// The signature may span several lines (name, qualifications).
@@ -103,27 +101,55 @@ func latest(dates []time.Time) (time.Time, bool) {
 	return last, !last.IsZero()
 }
 
-// groupByMonth renders dates oldest first as one line per month, e.g. "Oct 2026: 01, 02, 03".
-func groupByMonth(dates []time.Time) []string {
+type monthDates struct {
+	month string
+	dates []time.Time
+}
+
+// groupByMonth groups dates oldest first by month, e.g. {"October 2026", [01 Oct, 02 Oct]}.
+func groupByMonth(dates []time.Time) []monthDates {
 	sorted := append([]time.Time(nil), dates...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Before(sorted[j]) })
 
-	var lines []string
-	var month string
-	var days []string
-	flush := func() {
-		if month != "" {
-			lines = append(lines, month+": "+strings.Join(days, ", "))
-		}
-	}
+	var groups []monthDates
 	for _, d := range sorted {
-		m := d.Format("Jan 2006")
-		if m != month {
-			flush()
-			month, days = m, nil
+		m := d.Format("January 2006")
+		if len(groups) == 0 || groups[len(groups)-1].month != m {
+			groups = append(groups, monthDates{month: m})
 		}
-		days = append(days, d.Format("02"))
+		last := &groups[len(groups)-1]
+		last.dates = append(last.dates, d)
 	}
-	flush()
-	return lines
+	return groups
+}
+
+// historyTables renders one table per month, with a row per session. WhatsApp only keeps the
+// columns aligned in monospace, so each table is wrapped in ``` (opening and closing on the
+// first and last rows, as WhatsApp ignores markers that sit on their own line).
+//
+//	*September 2026* (2 sessions)
+//	| No | Date             |
+//	|----|------------------|
+//	| 1  | 28 Sep 2026, Mon |
+//	| 2  | 30 Sep 2026, Wed |
+func historyTables(dates []time.Time) string {
+	var tables []string
+	for _, g := range groupByMonth(dates) {
+		rows := []string{
+			"| No | Date             |",
+			"|----|------------------|",
+		}
+		for i, d := range g.dates {
+			rows = append(rows, fmt.Sprintf("| %-2d | %s |", i+1, d.Format("02 Jan 2006, Mon")))
+		}
+		tables = append(tables, bold(g.month)+" ("+sessionCount(len(g.dates))+")\n```"+strings.Join(rows, "\n")+"```")
+	}
+	return strings.Join(tables, "\n\n")
+}
+
+func sessionCount(n int) string {
+	if n == 1 {
+		return "1 session"
+	}
+	return strconv.Itoa(n) + " sessions"
 }
